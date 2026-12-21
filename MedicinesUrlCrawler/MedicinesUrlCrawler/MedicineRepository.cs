@@ -82,20 +82,45 @@ namespace MedicinesUrlCrawler
 
         // Case-insensitive substring match across the fields a doctor is likely to search by.
         // Fine for local/dev-scale data; add a text index before relying on this at full-catalog scale.
-        public Task<List<Medicine>> SearchAsync(string query, int limit = 20)
+        public async Task<List<Medicine>> SearchAsync(string query, int limit = 20)
         {
             if (string.IsNullOrWhiteSpace(query))
             {
-                return Task.FromResult(new List<Medicine>());
+                return new List<Medicine>();
             }
 
             var pattern = new BsonRegularExpression(Regex.Escape(query), "i");
-            var filter = Builders<Medicine>.Filter.Or(
-                Builders<Medicine>.Filter.Regex(m => m.Name, pattern),
-                Builders<Medicine>.Filter.Regex(m => m.InternationalName, pattern),
-                Builders<Medicine>.Filter.Regex(m => m.ActiveSubstance, pattern));
+            var nameFilter = Builders<Medicine>.Filter.Regex(m => m.Name, pattern);
+            var internationalNameFilter = Builders<Medicine>.Filter.Regex(m => m.InternationalName, pattern);
+            var activeSubstanceFilter = Builders<Medicine>.Filter.Regex(m => m.ActiveSubstance, pattern);
 
-            return collection.Find(filter).Limit(limit).ToListAsync();
+            // Ranked tiers so a Name match always outranks an InternationalName match, which always
+            // outranks an ActiveSubstance match — otherwise a medicine only turns up because the query
+            // happens to appear inside its (often long, prose-y) active-substance text, with no visible
+            // reason why it matched at all.
+            var tiers = new[]
+            {
+                nameFilter,
+                Builders<Medicine>.Filter.And(internationalNameFilter, Builders<Medicine>.Filter.Not(nameFilter)),
+                Builders<Medicine>.Filter.And(
+                    activeSubstanceFilter,
+                    Builders<Medicine>.Filter.Not(nameFilter),
+                    Builders<Medicine>.Filter.Not(internationalNameFilter)),
+            };
+
+            var results = new List<Medicine>();
+            foreach (var tierFilter in tiers)
+            {
+                if (results.Count >= limit)
+                {
+                    break;
+                }
+
+                var matches = await collection.Find(tierFilter).Limit(limit - results.Count).ToListAsync();
+                results.AddRange(matches);
+            }
+
+            return results;
         }
     }
 }
