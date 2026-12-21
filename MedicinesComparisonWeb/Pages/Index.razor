@@ -1,0 +1,134 @@
+@page "/"
+@using Microsoft.AspNetCore.Components
+@using MedicinesUrlCrawler
+@inject MedicineRepository Repository
+@inject IStringLocalizer<SharedResource> Localizer
+
+<PageTitle>@Localizer["Title"]</PageTitle>
+
+<h1>@Localizer["Title"]</h1>
+<p class="text-muted">@Localizer["Description"]</p>
+
+<div class="mb-3 position-relative" style="max-width: 600px;">
+    <input class="form-control" placeholder="@Localizer["SearchPlaceholder"]"
+           value="@searchTerm" @oninput="OnSearchInput" />
+
+    @if (suggestions.Count > 0)
+    {
+        <div class="list-group position-absolute w-100 shadow" style="z-index: 1000;">
+            @foreach (var med in suggestions)
+            {
+                <button type="button" class="list-group-item list-group-item-action"
+                        @onclick="() => AddMedicine(med)">
+                    <strong>@med.Name</strong>
+                    @if (!string.IsNullOrWhiteSpace(med.InternationalName))
+                    {
+                        <span class="text-muted"> &mdash; @med.InternationalName</span>
+                    }
+                    <br />
+                    <small class="text-muted">
+                        @string.Join(" · ", new[] { med.Manufacturer, med.DosageForm, med.PackagingForm }
+                            .Where(s => !string.IsNullOrWhiteSpace(s)))
+                    </small>
+                </button>
+            }
+        </div>
+    }
+</div>
+
+@if (selected.Count > 0)
+{
+    <div class="mb-3">
+        <button class="btn btn-sm btn-outline-secondary" @onclick="ClearAll">@Localizer["ClearAll"]</button>
+    </div>
+
+    <div class="mb-4 d-flex flex-wrap gap-2">
+        @foreach (var med in selected)
+        {
+            <span class="badge bg-primary d-flex align-items-center p-2">
+                @med.Name
+                <button type="button" class="btn-close btn-close-white ms-2" style="font-size: 0.6rem;"
+                        aria-label="@Localizer["Remove"]" @onclick="() => RemoveMedicine(med)"></button>
+            </span>
+        }
+    </div>
+
+    <div class="row">
+        @foreach (var med in selected)
+        {
+            <div class="col-12 col-lg-6 mb-3">
+                <div class="card h-100">
+                    <div class="card-body">
+                        <h5 class="card-title">
+                            @med.Name
+                            @if (!string.IsNullOrWhiteSpace(med.InternationalName))
+                            {
+                                <small class="text-muted">(@med.InternationalName)</small>
+                            }
+                        </h5>
+                        <h6 class="card-subtitle mb-2 text-muted">
+                            @string.Join(" · ", new[] { med.Manufacturer, med.DosageForm, med.PackagingForm }
+                                .Where(s => !string.IsNullOrWhiteSpace(s)))
+                        </h6>
+                        <p class="mb-1"><strong>@Localizer["ActiveSubstanceLabel"]</strong> @med.ActiveSubstance</p>
+
+                        <hr />
+                        <p class="mb-1"><strong>@Localizer["InteractionLabel"]</strong></p>
+                        @if (string.IsNullOrWhiteSpace(med.Cooperation))
+                        {
+                            <p class="text-muted fst-italic">@Localizer["NoInteractionFound"]</p>
+                        }
+                        else
+                        {
+                            <p>@med.Cooperation</p>
+                        }
+
+                        <a href="@med.Url" target="_blank" rel="noopener">@Localizer["SourceLink"]</a>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+}
+else
+{
+    <p class="text-muted fst-italic">@Localizer["EmptyState"]</p>
+}
+
+@code {
+    private string searchTerm = string.Empty;
+    private List<Medicine> suggestions = new();
+    private List<Medicine> selected = new();
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        searchTerm = e.Value?.ToString() ?? string.Empty;
+
+        if (searchTerm.Trim().Length < 2)
+        {
+            suggestions = new();
+            return;
+        }
+
+        var results = await Repository.SearchAsync(searchTerm.Trim(), limit: 10);
+        var selectedIds = selected.Select(m => m.Id).ToHashSet();
+        suggestions = results.Where(m => !selectedIds.Contains(m.Id)).ToList();
+    }
+
+    private void AddMedicine(Medicine medicine)
+    {
+        if (selected.All(m => m.Id != medicine.Id))
+        {
+            selected.Add(medicine);
+        }
+
+        searchTerm = string.Empty;
+        suggestions = new();
+    }
+
+    private void RemoveMedicine(Medicine medicine) =>
+        selected.Remove(medicine);
+
+    private void ClearAll() =>
+        selected.Clear();
+}

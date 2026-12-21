@@ -1,123 +1,106 @@
-﻿using HtmlAgilityPack;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
-//using OpenQA.Selenium;
-//using OpenQA.Selenium.Chrome;
-//using OpenQA.Selenium.Support.UI;
-using System.IO;
-using System.Reflection;
+using Crawler;
+using MedicinesUrlCrawler;
 
 namespace TryParse
 {
-    /*
-     PharmacoGroups:
-     jQuery('ul.ul-menu0>li>a');
-     for(let i=0; i<links.length; i++) { 		
- 	    console.log(jQuery(links[i]).attr('href')) 
-     }
- 
-     Pages:
-     jQuery('index:last').siblings('a')
- 
-     Medicine:
-     jQuery('index>table:last>tbody>tr') : 2 rows per medicine
- 
-     jQuery('div.content-wrapper td:contains("Назва")').next()
-     jQuery('div.content-wrapper td:contains("Міжнародна непатентована назва")').next()
-     jQuery('div.content-wrapper td:contains("Діючі речовини")').next()
-     jQuery('p:contains("Взаємодія")').next()
-     */
-
     class Program
     {
-        const string RootUrl = "http://mozdocs.kiev.ua/";
-
-        static void Main(string[] args)
+        // Usage: dotnet run -- [--max-groups N] [--max-medicines N] [--concurrency N] [--delay-ms N] [--connection "..."] [--force]
+        // No limits = a full crawl of the whole site. Safe to re-run: already-stored medicines are skipped unless --force is set.
+        // dotnet run -- --clean-cooperation [--connection "..."] : one-off, network-free pass that re-applies
+        // CrawlPharmGroups.CleanInteractionText to every already-stored medicine (for fixing up text after a
+        // parsing-logic change, without re-crawling the whole site).
+        static async Task Main(string[] args)
         {
-            // get all links to PharmGroups
-            // get all links to medicines under each PharmGroup
-            // parse pages of each medicine
+            var cli = ParseArgs(args);
+            var repository = new MedicineRepository(cli.ConnectionString);
 
-            GetPharmGroupsLinks().GetAwaiter().GetResult();
-            //GetPharmGroupsLinksViaBrowser();
+            if (cli.CleanCooperation)
+            {
+                await CleanStoredCooperationAsync(repository);
+                return;
+            }
+
+            using var client = new HttpClient();
+            var crawler = new CrawlPharmGroups(client, TimeSpan.FromMilliseconds(cli.DelayMs));
+
+            var runner = new CrawlRunner(crawler, repository, new CrawlOptions
+            {
+                MaxConcurrency = cli.Concurrency,
+                MaxGroups = cli.MaxGroups,
+                MaxMedicines = cli.MaxMedicines,
+                ForceRefresh = cli.Force
+            });
+
+            await runner.RunAsync();
         }
 
-        static async Task<IDictionary<string, string>> GetPharmGroupsLinks()
+        private static async Task CleanStoredCooperationAsync(MedicineRepository repository)
         {
-            // instance or static variable
-            var client = new HttpClient();
+            var medicines = await repository.GetAllCooperationAsync();
+            Console.WriteLine($"Checking {medicines.Count} stored medicines for a duplicated interaction heading...");
 
-            // get answer in non-blocking way
-            using (var response = await client.GetAsync(RootUrl))
+            var updated = 0;
+            foreach (var medicine in medicines)
             {
-                using (var content = response.Content)
+                var cleaned = CrawlPharmGroups.CleanInteractionText(medicine.Cooperation);
+                if (cleaned == medicine.Cooperation)
                 {
-                    // read answer in non-blocking way
-                    var result = await content.ReadAsStringAsync();
-                    var document = new HtmlDocument();
-                    document.LoadHtml(result);
+                    continue;
+                }
 
-                    var pharmGroupsNodes = document.DocumentNode.SelectNodes("//ul[@class='ul-menu0']/li/a");
+                await repository.UpdateCooperationAsync(medicine.Id, cleaned);
+                updated++;
+            }
 
-                    foreach (var node in pharmGroupsNodes)
-                    {
-                        Console.WriteLine("{0} - {1}", node.InnerText, node.Attributes["href"].Value);
-                    }
+            Console.WriteLine($"Done. Updated {updated} of {medicines.Count} medicines.");
+        }
 
-                    return pharmGroupsNodes.ToDictionary(x => x.InnerText, y => y.Attributes["href"].Value);
+        private static CliOptions ParseArgs(string[] args)
+        {
+            var options = new CliOptions();
+            for (var i = 0; i < args.Length; i++)
+            {
+                switch (args[i])
+                {
+                    case "--max-groups" when i + 1 < args.Length:
+                        options.MaxGroups = int.Parse(args[++i]);
+                        break;
+                    case "--max-medicines" when i + 1 < args.Length:
+                        options.MaxMedicines = int.Parse(args[++i]);
+                        break;
+                    case "--concurrency" when i + 1 < args.Length:
+                        options.Concurrency = int.Parse(args[++i]);
+                        break;
+                    case "--delay-ms" when i + 1 < args.Length:
+                        options.DelayMs = int.Parse(args[++i]);
+                        break;
+                    case "--connection" when i + 1 < args.Length:
+                        options.ConnectionString = args[++i];
+                        break;
+                    case "--force":
+                        options.Force = true;
+                        break;
+                    case "--clean-cooperation":
+                        options.CleanCooperation = true;
+                        break;
                 }
             }
+            return options;
         }
 
-        //static IDictionary<string, string> GetPharmGroupsLinksViaBrowser()
-        //{
-            //var elements = GetElementsWhenTheyExists(By.XPath("//ul[@class='ul-menu0']/li/a"));
-            //var result = elements.ToDictionary(x => x.Text, y => y.GetAttribute("href"));
-
-            //foreach (var node in result)
-            //{
-            //    Console.WriteLine("{0} - {1}", node.Key, node.Value);
-            //}
-            //return result;
-
-            //// instance or static variable
-            //var client = new HttpClient();
-
-            //// get answer in non-blocking way
-            //using (var response = await client.GetAsync(RootUrl))
-            //{
-            //    using (var content = response.Content)
-            //    {
-            //        // read answer in non-blocking way
-            //        var result = await content.ReadAsStringAsync();
-            //        var document = new HtmlDocument();
-            //        document.LoadHtml(result);
-
-            //        var pharmGroupsNodes = document.DocumentNode.SelectNodes("//ul[@class='ul-menu0']/li/a");
-
-            //        foreach (var node in pharmGroupsNodes)
-            //        {
-            //            Console.WriteLine("{0} - {1}", node.InnerText, node.Attributes["href"].Value);
-            //        }
-
-            //        return pharmGroupsNodes.ToDictionary(x => x.InnerText, y => y.Attributes["href"].Value);
-            //    }
-            //}
-        //}
-
-        //static IEnumerable<IWebElement> GetElementsWhenTheyExists(By elementLocator, int timeout = 10)
-        //{
-        //    using (var driver = new ChromeDriver(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)))
-        //    {
-        //        driver.Navigate().GoToUrl(RootUrl);
-        //        var link = driver.FindElement(elementLocator);
-        //        var wait = new WebDriverWait(driver, TimeSpan.FromMinutes(1));
-        //        wait.Until(ExpectedConditions.ElementExists(elementLocator));
-        //        return driver.FindElements(elementLocator);
-        //    }
-        //}
+        private class CliOptions
+        {
+            public int? MaxGroups { get; set; }
+            public int? MaxMedicines { get; set; }
+            public int Concurrency { get; set; } = 2;
+            public int DelayMs { get; set; } = 300;
+            public string ConnectionString { get; set; }
+            public bool Force { get; set; }
+            public bool CleanCooperation { get; set; }
+        }
     }
 }
