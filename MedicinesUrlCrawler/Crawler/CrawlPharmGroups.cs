@@ -33,6 +33,34 @@ namespace Crawler
         public static string CleanInteractionText(string raw) =>
             string.IsNullOrEmpty(raw) ? raw : InteractionHeadingPrefix.Replace(raw, string.Empty, 1).Trim();
 
+        // Canonical headings of OTHER narrative sections on a medicine page, used to recognize where
+        // the interaction section ends. Sections aren't consistently ordered across medicines and
+        // <br> separators appear inconsistently (sometimes inside a section, sometimes missing
+        // between two different sections entirely), so neither position nor <br> alone is reliable —
+        // recognizing the next section's own heading text is the most robust signal available.
+        // Stemmed the same way as the interaction heading, for the same typo-tolerance reasons.
+        private static readonly Regex[] OtherSectionHeadings =
+        {
+            new(@"^Умови\w*\s+(та\s+термін\s+)?збер\w*", RegexOptions.IgnoreCase),
+            new(@"^Термін\s+придатност\w*", RegexOptions.IgnoreCase),
+            new(@"^Фармакологічн\w*\s+властив\w*", RegexOptions.IgnoreCase),
+            new(@"^Фармакодинамік\w*", RegexOptions.IgnoreCase),
+            new(@"^Фармакокінетик\w*", RegexOptions.IgnoreCase),
+            new(@"^Фармацевтичн\w*\s+характеристик\w*", RegexOptions.IgnoreCase),
+            new(@"^Здатність\s+впливати\s+на\s+швидкість", RegexOptions.IgnoreCase),
+            new(@"^Побічн\w*\s+ді\w*", RegexOptions.IgnoreCase),
+            new(@"^Протипоказ\w*", RegexOptions.IgnoreCase),
+            new(@"^Передозуванн\w*", RegexOptions.IgnoreCase),
+            new(@"^Особливост\w*\s+застосуванн\w*", RegexOptions.IgnoreCase),
+            new(@"^Спосіб\s+застосуванн\w*", RegexOptions.IgnoreCase),
+            new(@"^Показанн\w*", RegexOptions.IgnoreCase),
+            new(@"^Упаковк\w*", RegexOptions.IgnoreCase),
+            new(@"^Категорі\w*\s+відпуск\w*", RegexOptions.IgnoreCase),
+        };
+
+        private static bool IsOtherSectionHeading(string text) =>
+            OtherSectionHeadings.Any(pattern => pattern.IsMatch(text));
+
         // Maps the Ukrainian label text shown on a medicine's page to the Medicine property it fills.
         private static readonly Dictionary<string, Action<Medicine, string>> FieldByLabel = new()
         {
@@ -195,13 +223,19 @@ namespace Crawler
         // The interaction section is sometimes split across several sibling <p> tags on the source
         // page — the heading paragraph, then one or more plain continuation/sub-heading paragraphs —
         // rather than being self-contained in one <p>; a single SelectSingleNode on the heading
-        // paragraph alone silently truncates the text. Walk forward collecting sibling <p>s until a
-        // <br> (the page's own generic separator between paragraph groups) or the end of the flowing
-        // <p>/<br> sequence is hit. This deliberately does NOT try to guess where the "next section"
-        // starts from formatting (e.g. bold text) — body paragraphs routinely italicize/bold a random
-        // word or phrase (e.g. "in vitro") with no section-boundary meaning, and sections aren't
-        // consistently ordered across medicines, so there's no reliable "next heading" to look for.
-        // The <br> is the only structural boundary the page itself actually uses.
+        // paragraph alone silently truncates the text. Walk forward collecting sibling <p>s until any
+        // ONE of three independent signals says "this is the next section, not a continuation":
+        //   1. A <br> — the page's own separator, but observed both between AND (inconsistently)
+        //      within a section, so it's a hint, not proof, on its own.
+        //   2. The paragraph's very FIRST child node (not the first element — leading plain text
+        //      before a bolded word doesn't count) is a <b>/<i>/<strong>/<em>: a genuine heading is
+        //      bold from its first character, whereas body text randomly italicizing a word or
+        //      phrase part-way through (e.g. "... <i>in vitro</i> ...") is not.
+        //   3. The paragraph's text matches a known OTHER section's heading (see
+        //      OtherSectionHeadings) — sections aren't consistently ordered across medicines, so this
+        //      doesn't assume any particular "next" section, just recognizes whichever one shows up.
+        private static readonly HashSet<string> HeadingElementNames = new() { "b", "i", "strong", "em" };
+
         private static string SelectInteractionText(HtmlDocument document)
         {
             var anchor = document.DocumentNode.SelectSingleNode(Constants.CooperationXPathSelector);
@@ -213,14 +247,14 @@ namespace Crawler
             var parts = new List<string> { anchor.InnerText };
             for (var sibling = anchor.NextSibling; sibling != null; sibling = sibling.NextSibling)
             {
-                if (sibling.Name == "br")
-                {
-                    break;
-                }
-
                 if (sibling.NodeType == HtmlNodeType.Text || sibling.NodeType == HtmlNodeType.Comment)
                 {
                     continue; // whitespace/formatting between tags
+                }
+
+                if (sibling.Name == "br")
+                {
+                    break;
                 }
 
                 if (sibling.Name != "p")
@@ -228,11 +262,32 @@ namespace Crawler
                     break; // left the flowing-paragraph area entirely (e.g. a table) — stop rather than guess
                 }
 
+                if (StartsWithHeadingMarkup(sibling))
+                {
+                    break;
+                }
+
+                var text = CleanText(sibling.InnerText);
+                if (string.IsNullOrEmpty(text))
+                {
+                    continue; // stray empty paragraph (e.g. "&nbsp;") — not a boundary
+                }
+
+                if (IsOtherSectionHeading(text))
+                {
+                    break;
+                }
+
                 parts.Add(sibling.InnerText);
             }
 
             return CleanText(string.Join(" ", parts));
         }
+
+        private static bool StartsWithHeadingMarkup(HtmlNode paragraph) =>
+            paragraph.ChildNodes.Count > 0
+            && paragraph.ChildNodes[0].NodeType == HtmlNodeType.Element
+            && HeadingElementNames.Contains(paragraph.ChildNodes[0].Name);
 
         private static string SelectText(HtmlDocument document, string xpath)
         {

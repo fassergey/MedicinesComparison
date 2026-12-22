@@ -70,5 +70,34 @@ namespace Tests
             Assert.That(medicine.Cooperation, Does.Contain("Несумісність"));
             Assert.That(medicine.Cooperation, Does.Not.Contain("Фармакологічні властивості"));
         }
+
+        [Test]
+        public async Task ObtainMedicineDetailsAsync_StopsAtBoldHeadingWithNoBrSeparator()
+        {
+            var crawler = new CrawlPharmGroups();
+            var medicine = await crawler.ObtainMedicineDetailsAsync("https://mozdocs.kiev.ua/likiview.php?id=7469");
+
+            // No <br> at all separates these three sibling <p> tags on the source page: the
+            // interaction heading, a plain continuation paragraph, then the next section's heading
+            // ("Умови та термін зберігання."), which is bold from its very first character. The
+            // continuation paragraph must be included; the next section must not be.
+            Assert.That(medicine.Cooperation, Does.Contain("Клінічно значуща взаємодія"));
+            Assert.That(medicine.Cooperation, Does.Not.Contain("Умови та термін зберігання"));
+        }
+
+        [Test]
+        public async Task ObtainMedicineDetailsAsync_CapturesManyPlainParagraphsWithNoBrOrBoldAtAll()
+        {
+            var crawler = new CrawlPharmGroups();
+            var medicine = await crawler.ObtainMedicineDetailsAsync("https://mozdocs.kiev.ua/likiview.php?id=8842");
+
+            // Eight sibling <p> tags, none bold, none separated by <br> anywhere in the whole span —
+            // only the known-heading match on "Умови та термін зберігання." (the ninth sibling) can
+            // stop this one.
+            Assert.That(medicine.Cooperation, Does.Contain("холестираміну"));
+            Assert.That(medicine.Cooperation, Does.Contain("варфарином"));
+            Assert.That(medicine.Cooperation, Does.Contain("Пацієнти, які отримували"));
+            Assert.That(medicine.Cooperation, Does.Not.Contain("Умови та термін зберігання"));
+        }
     }
 }
