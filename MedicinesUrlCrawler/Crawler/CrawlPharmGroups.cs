@@ -16,8 +16,18 @@ namespace Crawler
         // The interaction paragraph on the source page restates its own heading before the actual
         // content (e.g. "Взаємодія з іншими лікарськими засобами та інші види взаємодій. <real text>").
         // The UI already shows that heading as a label, so strip it here to avoid showing it twice.
+        //
+        // Matched by word STEM (e.g. "лікарськ\w*" rather than the literal "лікарськими") rather than
+        // exact spelling: the source pages are independently authored by many manufacturers and
+        // sometimes misspell the heading's grammatical endings (e.g. "лікарським" instead of
+        // "лікарськими") — stemming absorbs that whole class of typo without enumerating every variant.
+        // "іншими" and the space before it are both optional since some pages drop the word entirely
+        // ("Взаємодія з лікарськими засобами") or run it into "з" with no space ("Взаємодія зіншими...").
+        // This deliberately does NOT try to match every sentence that merely starts with "Взаємодія" —
+        // short standalone findings like "Взаємодія поки що невідома." (interaction not yet known) are
+        // themselves the useful content, not a restated heading, and are left alone.
         private static readonly Regex InteractionHeadingPrefix = new(
-            @"^Взаємодія\s+з(?:\|із\|)?\s+іншими\s+лікарськими\s+засобами(?:\s+та\s+інші\s+види\s+взаємодій)?[.:]?\s*",
+            @"^Взаємод\w*\s+з(?:\|із\|)?\s*(?:інш\w*\s+)?лікарськ\w*\s+засоб\w*(?:\s+та\s+інш\w*\s+вид\w*\s+взаємод\w*)?[.:]?\s*",
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
         public static string CleanInteractionText(string raw) =>
@@ -104,7 +114,7 @@ namespace Crawler
             var medicine = new Medicine
             {
                 Url = url,
-                Cooperation = CleanInteractionText(SelectText(document, Constants.CooperationXPathSelector))
+                Cooperation = CleanInteractionText(SelectInteractionText(document))
             };
 
             foreach (var (label, value) in ExtractLabeledFields(document))
@@ -180,6 +190,48 @@ namespace Crawler
 
                 yield return (label, CleanText(valueCell.InnerText));
             }
+        }
+
+        // The interaction section is sometimes split across several sibling <p> tags on the source
+        // page — the heading paragraph, then one or more plain continuation/sub-heading paragraphs —
+        // rather than being self-contained in one <p>; a single SelectSingleNode on the heading
+        // paragraph alone silently truncates the text. Walk forward collecting sibling <p>s until a
+        // <br> (the page's own generic separator between paragraph groups) or the end of the flowing
+        // <p>/<br> sequence is hit. This deliberately does NOT try to guess where the "next section"
+        // starts from formatting (e.g. bold text) — body paragraphs routinely italicize/bold a random
+        // word or phrase (e.g. "in vitro") with no section-boundary meaning, and sections aren't
+        // consistently ordered across medicines, so there's no reliable "next heading" to look for.
+        // The <br> is the only structural boundary the page itself actually uses.
+        private static string SelectInteractionText(HtmlDocument document)
+        {
+            var anchor = document.DocumentNode.SelectSingleNode(Constants.CooperationXPathSelector);
+            if (anchor == null)
+            {
+                return null;
+            }
+
+            var parts = new List<string> { anchor.InnerText };
+            for (var sibling = anchor.NextSibling; sibling != null; sibling = sibling.NextSibling)
+            {
+                if (sibling.Name == "br")
+                {
+                    break;
+                }
+
+                if (sibling.NodeType == HtmlNodeType.Text || sibling.NodeType == HtmlNodeType.Comment)
+                {
+                    continue; // whitespace/formatting between tags
+                }
+
+                if (sibling.Name != "p")
+                {
+                    break; // left the flowing-paragraph area entirely (e.g. a table) — stop rather than guess
+                }
+
+                parts.Add(sibling.InnerText);
+            }
+
+            return CleanText(string.Join(" ", parts));
         }
 
         private static string SelectText(HtmlDocument document, string xpath)
