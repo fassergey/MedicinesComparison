@@ -12,10 +12,14 @@ whole repo: the overall product, the shared data model, and the web app.
 A tool for Ukrainian doctors comparing medicines a patient takes. Two independent scrapers pull drug
 reference data (name, active substance, manufacturer, dosage form, and the "Interaction with other
 medicines" section) from two different public sources into one shared MongoDB collection, and a web
-app lets a doctor pick several medicines and read their interaction sections side by side. The app
-does **not** attempt to automatically flag interactions between selected medicines — it surfaces the
-source text and leaves the clinical judgment to the doctor. That's a deliberate scope decision, not a
-missing feature.
+app lets a doctor pick several medicines and read their interaction sections side by side.
+
+The app surfaces each medicine's full interaction text for the doctor's own judgment — that part is
+unchanged — **plus** a narrow, structurally-sourced set of automatic flags (see "Structured
+interaction facts" below). It does **not** attempt general automated interaction detection: the
+flags only cover the small minority of drlz medicines whose official leaflet happens to publish a
+machine-readable interaction table. An unflagged pair is *not* a safety guarantee — always read the
+full text too.
 
 ## Layout
 
@@ -24,8 +28,9 @@ Source code, tests, and (once any exist) deployment scripts are kept in separate
 spans everything (deliberate and committed — don't let an IDE auto-generate its own stale one at the
 root; that's happened before, with broken relative paths each time).
 
-- `src/MedicinesData/` — shared data model (`Medicine`, `MedicineRepository`, `PharmGroup`), used by
-  both crawlers and the web app. Not crawler-specific itself, hence its own top-level project.
+- `src/MedicinesData/` — shared data model (`Medicine`, `MedicineRepository`, `PharmGroup`,
+  `InteractionFact`, `InteractionMatching`), used by both crawlers and the web app. Not
+  crawler-specific itself, hence its own top-level project.
 - `src/MozDocsCrawler/` — a .NET solution scraping mozdocs.kiev.ua. See its own `CLAUDE.md`.
 - `src/DrlzCrawler/` — a .NET solution scraping drlz.com.ua (the State Register of Medicines). See
   its own `CLAUDE.md`.
@@ -50,6 +55,39 @@ rule as soon as the same medicine is upserted a second time; only MongoDB itself
 
 Both crawlers are meant to be triggered manually/periodically, not scheduled — see "Not yet built,
 but planned" below for the eventual admin-panel trigger.
+
+## Structured interaction facts
+
+Some drlz leaflets (confirmed: itraconazole-class antifungals) publish their interaction section as
+one or two genuinely structured `<table>`s instead of prose — 3 columns (other drug name(s), effect,
+severity classification), with category-header rows grouping drugs by class. `DrlzSiteCrawler`
+parses these into `Medicine.InteractionFacts` (embedded on the document, one `InteractionFact` per
+individual other-drug name) when present.
+
+**This is rare, not general** — spot-checking several real drlz medicines (including warfarin and
+rosuvastatin) found a table on only about 1 in 7. Most medicines, and all mozdocs medicines (no
+table markup confirmed there), will simply have an empty/null `InteractionFacts`. The web app's
+flagged-interactions panel (`Index.razor`) carries an always-visible disclaimer for exactly this
+reason — **absence of a flag must never be read as "this combination is safe."**
+
+Matching across a doctor's selected medicines happens at request time in `Index.razor`
+(`GetFlaggedInteractions`), not via a separate lookup collection — the selection list is always
+doctor-scale, so a small O(n²) cross-check per render is simpler than maintaining a reverse index.
+**If a future admin screen needs to browse all known interactions independent of a specific
+selection, a reverse-index collection is the first thing to build** — don't duplicate
+`InteractionMatching`'s substance-extraction logic to retrofit it later.
+
+Matching relies on `InteractionMatching.ExtractSubstanceNames` (`src/MedicinesData/`), because
+neither source's `ActiveSubstance` field is a clean substance name — both are composition sentences,
+in two different shapes (drlz: `"діюча речовина: X; ..."`; mozdocs: `"N одиниця містить ... X ... N
+мг"`, with dose/substance word order inconsistent even within mozdocs itself) — and matching is a
+pragmatic stem/prefix comparison, not exact, to tolerate Ukrainian declension. Both are best-effort;
+see the class's own comments before changing either.
+
+Existing drlz medicines crawled before this field existed need a one-off, network-bound backfill
+(the table markup was flattened into plain text by `CollectSectionText` and can't be reconstructed
+from what's already stored) — see `src/DrlzCrawler/CLAUDE.md` for the `--backfill-interaction-facts`
+command.
 
 ## Why there are two scrapers, and why they're separate from the web app
 

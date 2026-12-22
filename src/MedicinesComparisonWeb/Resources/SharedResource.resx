@@ -16,7 +16,7 @@
     <value>Порівняння лікарських засобів</value>
   </data>
   <data name="Description" xml:space="preserve">
-    <value>Знайдіть кожен препарат, який приймає пацієнт. Для кожного доданого препарату нижче буде показано розділ «Взаємодія з іншими лікарськими засобами» (отриманий з mozdocs.kiev.ua), щоб ви могли порівняти їх і прийняти рішення самостійно — застосунок не визначає взаємодії автоматично.</value>
+    <value>Знайдіть кожен препарат, який приймає пацієнт. Для кожного доданого препарату нижче буде показано розділ «Взаємодія з іншими лікарськими засобами» (отриманий з mozdocs.kiev.ua або drlz.com.ua, залежно від препарату), щоб ви могли порівняти їх і прийняти рішення самостійно.</value>
   </data>
   <data name="SearchPlaceholder" xml:space="preserve">
     <value>Пошук за назвою, міжнародною назвою або діючою речовиною...</value>
@@ -37,7 +37,22 @@
     <value>На сторінці джерела не знайдено розділу про взаємодію.</value>
   </data>
   <data name="SourceLink" xml:space="preserve">
-    <value>Джерело на mozdocs.kiev.ua</value>
+    <value>Джерело</value>
+  </data>
+  <data name="InteractionDisclaimer" xml:space="preserve">
+    <value>Нижче наведено лише ті взаємодії, які вдалося розпізнати у структурованих таблицях офіційних інструкцій (наразі лише з drlz.com.ua, і лише для препаратів, інструкція яких містить таку таблицю — це меншість препаратів). Відсутність запису тут НЕ означає, що поєднання безпечне — завжди звіряйте повний текст розділу «Взаємодія з іншими лікарськими засобами» нижче.</value>
+  </data>
+  <data name="SeverityContraindicated" xml:space="preserve">
+    <value>Протипоказано</value>
+  </data>
+  <data name="SeverityNotRecommended" xml:space="preserve">
+    <value>Не рекомендовано</value>
+  </data>
+  <data name="SeverityUseWithCaution" xml:space="preserve">
+    <value>Застосовувати з обережністю</value>
+  </data>
+  <data name="SeverityUnknown" xml:space="preserve">
+    <value>Класифікація не розпізнана</value>
   </data>
   <data name="EmptyState" xml:space="preserve">
     <value>Ще не вибрано жодного препарату. Скористайтеся пошуком вище, щоб додати перший.</value>

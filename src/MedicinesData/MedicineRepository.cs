@@ -45,7 +45,8 @@ namespace MedicinesData
                 .Set(m => m.RegistrationValidity, medicine.RegistrationValidity)
                 .Set(m => m.AtcCode, medicine.AtcCode)
                 .Set(m => m.MozOrder, medicine.MozOrder)
-                .Set(m => m.Cooperation, medicine.Cooperation);
+                .Set(m => m.Cooperation, medicine.Cooperation)
+                .Set(m => m.InteractionFacts, medicine.InteractionFacts);
 
             return collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = true });
         }
@@ -78,6 +79,23 @@ namespace MedicinesData
         {
             var filter = Builders<Medicine>.Filter.Eq(m => m.Id, id);
             var update = Builders<Medicine>.Update.Set(m => m.Cooperation, cooperation);
+            return collection.UpdateOneAsync(filter, update);
+        }
+
+        // Minimal Id+Url projection for the interaction-facts backfill, which must re-fetch every
+        // already-stored medicine's live page (the table structure was never persisted, see
+        // DrlzSiteCrawler.CollectSectionText) rather than reading anything back out of this field.
+        public Task<List<Medicine>> GetUrlsBySourceAsync(string source)
+        {
+            var filter = Builders<Medicine>.Filter.Eq(m => m.Source, source);
+            var projection = Builders<Medicine>.Projection.Include(m => m.Id).Include(m => m.Url);
+            return collection.Find(filter).Project<Medicine>(projection).ToListAsync();
+        }
+
+        public Task UpdateInteractionFactsAsync(ObjectId id, List<InteractionFact> facts)
+        {
+            var filter = Builders<Medicine>.Filter.Eq(m => m.Id, id);
+            var update = Builders<Medicine>.Update.Set(m => m.InteractionFacts, facts);
             return collection.UpdateOneAsync(filter, update);
         }
 

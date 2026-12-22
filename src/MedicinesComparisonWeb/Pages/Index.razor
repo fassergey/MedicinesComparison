@@ -53,6 +53,22 @@
         }
     </div>
 
+    <div class="mb-4">
+        <p class="text-muted small mb-2">@Localizer["InteractionDisclaimer"]</p>
+        @{
+            var flaggedInteractions = GetFlaggedInteractions();
+        }
+        @foreach (var flagged in flaggedInteractions)
+        {
+            <div class="alert @SeverityCssClass(flagged.Fact.Severity) mb-2">
+                <strong>@flagged.Source.Name</strong> + <strong>@flagged.Other.Name</strong>:
+                <strong>@SeverityLabel(flagged.Fact.Severity)</strong>
+                — @flagged.Fact.EffectDescription
+                <a href="@flagged.Source.Url" target="_blank" rel="noopener" class="ms-1">(@Localizer["SourceLink"]: @SourceHost(flagged.Source))</a>
+            </div>
+        }
+    </div>
+
     <div class="row">
         @foreach (var med in selected)
         {
@@ -83,7 +99,7 @@
                             <p>@med.Cooperation</p>
                         }
 
-                        <a href="@med.Url" target="_blank" rel="noopener">@Localizer["SourceLink"]</a>
+                        <a href="@med.Url" target="_blank" rel="noopener">@Localizer["SourceLink"]: @SourceHost(med)</a>
                     </div>
                 </div>
             </div>
@@ -131,4 +147,64 @@ else
 
     private void ClearAll() =>
         selected.Clear();
+
+    private sealed record FlaggedInteraction(Medicine Source, Medicine Other, InteractionFact Fact);
+
+    // Computed at render time, not cached in a field re-synced at each mutation point — selected is
+    // always doctor-scale (a handful of medicines), so an O(n^2) cross-check is free, and this way
+    // there's no risk of a future fourth mutation point forgetting to recompute it.
+    //
+    // Checks both directions of every pair independently and never collapses/dedupes: facts are
+    // one-sided (sourced from one medicine's own leaflet), so medicine A's leaflet might say
+    // "contraindicated with B" while B's own leaflet (if it separately documents the pair) might
+    // disagree — both must surface, not silently picked between.
+    private List<FlaggedInteraction> GetFlaggedInteractions()
+    {
+        var flagged = new List<FlaggedInteraction>();
+        foreach (var source in selected)
+        {
+            if (source.InteractionFacts is not { Count: > 0 })
+            {
+                continue;
+            }
+
+            foreach (var other in selected)
+            {
+                if (other.Id == source.Id)
+                {
+                    continue;
+                }
+
+                var otherSubstanceNames = InteractionMatching.ExtractSubstanceNames(other);
+                foreach (var fact in source.InteractionFacts)
+                {
+                    if (InteractionMatching.IsSubstanceMatch(fact.OtherDrugName, otherSubstanceNames))
+                    {
+                        flagged.Add(new FlaggedInteraction(source, other, fact));
+                    }
+                }
+            }
+        }
+
+        return flagged;
+    }
+
+    private static string SeverityCssClass(string severity) => severity switch
+    {
+        "Contraindicated" => "alert-danger",
+        "NotRecommended" => "alert-warning",
+        "UseWithCaution" => "alert-info",
+        _ => "alert-secondary"
+    };
+
+    private string SeverityLabel(string severity) => severity switch
+    {
+        "Contraindicated" => Localizer["SeverityContraindicated"],
+        "NotRecommended" => Localizer["SeverityNotRecommended"],
+        "UseWithCaution" => Localizer["SeverityUseWithCaution"],
+        _ => Localizer["SeverityUnknown"]
+    };
+
+    private static string SourceHost(Medicine medicine) =>
+        medicine.Source == "drlz" ? "drlz.com.ua" : "mozdocs.kiev.ua";
 }
