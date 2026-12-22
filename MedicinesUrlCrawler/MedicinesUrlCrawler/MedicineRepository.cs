@@ -89,23 +89,36 @@ namespace MedicinesUrlCrawler
                 return new List<Medicine>();
             }
 
-            var pattern = new BsonRegularExpression(Regex.Escape(query), "i");
-            var nameFilter = Builders<Medicine>.Filter.Regex(m => m.Name, pattern);
-            var internationalNameFilter = Builders<Medicine>.Filter.Regex(m => m.InternationalName, pattern);
-            var activeSubstanceFilter = Builders<Medicine>.Filter.Regex(m => m.ActiveSubstance, pattern);
+            var escaped = Regex.Escape(query);
+            var containsPattern = new BsonRegularExpression(escaped, "i");
+            var startsWithPattern = new BsonRegularExpression("^" + escaped, "i");
 
-            // Ranked tiers so a Name match always outranks an InternationalName match, which always
-            // outranks an ActiveSubstance match — otherwise a medicine only turns up because the query
-            // happens to appear inside its (often long, prose-y) active-substance text, with no visible
-            // reason why it matched at all.
+            var nameContains = Builders<Medicine>.Filter.Regex(m => m.Name, containsPattern);
+            var nameStartsWith = Builders<Medicine>.Filter.Regex(m => m.Name, startsWithPattern);
+            var internationalNameContains = Builders<Medicine>.Filter.Regex(m => m.InternationalName, containsPattern);
+            var internationalNameStartsWith = Builders<Medicine>.Filter.Regex(m => m.InternationalName, startsWithPattern);
+            var activeSubstanceContains = Builders<Medicine>.Filter.Regex(m => m.ActiveSubstance, containsPattern);
+            var activeSubstanceStartsWith = Builders<Medicine>.Filter.Regex(m => m.ActiveSubstance, startsWithPattern);
+
+            var notName = Builders<Medicine>.Filter.Not(nameContains);
+            var notInternationalName = Builders<Medicine>.Filter.Not(internationalNameContains);
+
+            // Ranked tiers: a Name match always outranks InternationalName, which always outranks
+            // ActiveSubstance (otherwise a medicine can turn up with no visible reason why it matched).
+            // Within each field, a match at the very start of the text outranks one buried in the
+            // middle — typing the first few letters of a drug name should surface that drug, not one
+            // where those letters happen to appear mid-word.
             var tiers = new[]
             {
-                nameFilter,
-                Builders<Medicine>.Filter.And(internationalNameFilter, Builders<Medicine>.Filter.Not(nameFilter)),
+                nameStartsWith,
+                Builders<Medicine>.Filter.And(nameContains, Builders<Medicine>.Filter.Not(nameStartsWith)),
+                Builders<Medicine>.Filter.And(internationalNameStartsWith, notName),
                 Builders<Medicine>.Filter.And(
-                    activeSubstanceFilter,
-                    Builders<Medicine>.Filter.Not(nameFilter),
-                    Builders<Medicine>.Filter.Not(internationalNameFilter)),
+                    internationalNameContains, Builders<Medicine>.Filter.Not(internationalNameStartsWith), notName),
+                Builders<Medicine>.Filter.And(activeSubstanceStartsWith, notName, notInternationalName),
+                Builders<Medicine>.Filter.And(
+                    activeSubstanceContains, Builders<Medicine>.Filter.Not(activeSubstanceStartsWith),
+                    notName, notInternationalName),
             };
 
             var results = new List<Medicine>();
