@@ -99,5 +99,14 @@ namespace Tests
             Assert.That(medicine.Cooperation, Does.Contain("Пацієнти, які отримували"));
             Assert.That(medicine.Cooperation, Does.Not.Contain("Умови та термін зберігання"));
         }
+
+        [Test]
+        public async Task ObtainMedicineDetailsAsync_FindsInteractionSectionEvenWhenShort()
+        {
+            var crawler = new CrawlPharmGroups();
+            var medicine = await crawler.ObtainMedicineDetailsAsync("https://mozdocs.kiev.ua/likiview.php?id=24037");
+
+            Assert.That(medicine.Cooperation, Does.Contain("глюкокортикоїдів"));
+        }
     }
 }
