@@ -1,4 +1,5 @@
 using DrlzCrawler;
+using InteractionFactExtraction;
 using MedicinesData;
 
 // Usage: dotnet run -- [--max-medicines N] [--concurrency N] [--delay-ms N] [--connection "..."] [--force]
@@ -10,17 +11,48 @@ using MedicinesData;
 //   can't be reconstructed from anything already stored) and fills in InteractionFacts only —
 //   leaves Cooperation and every other field untouched. Unlike mozdocs' --clean-cooperation, this
 //   needs network access, so it runs after HttpClient/DrlzSiteCrawler are built below, not before.
+// dotnet run -- --backfill-llm-interaction-facts [--max-medicines N] [--concurrency N] [--force]
+//   [--connection "..."]: extracts interaction facts from each drlz medicine's already-stored prose
+//   Cooperation text via an LLM (no live site fetch needed — the text is already in the database).
+//   Costs real money per call; requires LLM_PROVIDER/LLM_API_KEY/LLM_MODEL (and LLM_ENDPOINT for
+//   azure-openai) to be set as environment variables, never as a CLI flag (a flag would leak the
+//   key into shell history/process listings). Fails fast with a clear error if unconfigured, rather
+//   than running and reporting a deceptively "successful" zero-result pass. Separate from
+//   --backfill-interaction-facts on purpose, so it's never triggered by accident.
 var cli = ParseArgs(args);
 
+if (cli.BackfillLlmInteractionFacts)
+{
+    var extractor = InteractionFactExtractorFactory.Create();
+    var llmRepository = new MedicineRepository(cli.ConnectionString);
+    // Concurrency/delay default to DrlzLlmInteractionBackfillOptions's own values (1 / 6.5s, sized
+    // for a typical small per-minute LLM rate limit) unless explicitly overridden — very different
+    // from the other two modes' defaults below, which is exactly why these are nullable.
+    var llmOptions = new DrlzLlmInteractionBackfillOptions { MaxMedicines = cli.MaxMedicines, Force = cli.Force };
+    if (cli.Concurrency is int llmConcurrency)
+    {
+        llmOptions = llmOptions with { MaxConcurrency = llmConcurrency };
+    }
+    if (cli.DelayMs is int llmDelayMs)
+    {
+        llmOptions = llmOptions with { DelayMs = llmDelayMs };
+    }
+
+    var llmBackfillRunner = new DrlzLlmInteractionBackfillRunner(extractor, llmRepository, llmOptions);
+
+    await llmBackfillRunner.RunAsync();
+    return;
+}
+
 using var client = new HttpClient();
-var crawler = new DrlzSiteCrawler(client, TimeSpan.FromMilliseconds(cli.DelayMs));
+var crawler = new DrlzSiteCrawler(client, TimeSpan.FromMilliseconds(cli.DelayMs ?? 300));
 var repository = new MedicineRepository(cli.ConnectionString);
 
 if (cli.BackfillInteractionFacts)
 {
     var backfillRunner = new DrlzInteractionBackfillRunner(crawler, repository, new DrlzInteractionBackfillOptions
     {
-        MaxConcurrency = cli.Concurrency,
+        MaxConcurrency = cli.Concurrency ?? 2,
         MaxMedicines = cli.MaxMedicines
     });
 
@@ -30,7 +62,7 @@ if (cli.BackfillInteractionFacts)
 
 var runner = new DrlzCrawlRunner(crawler, repository, new DrlzCrawlOptions
 {
-    MaxConcurrency = cli.Concurrency,
+    MaxConcurrency = cli.Concurrency ?? 2,
     MaxMedicines = cli.MaxMedicines,
     ForceRefresh = cli.Force
 });
@@ -62,6 +94,9 @@ static CliOptions ParseArgs(string[] args)
             case "--backfill-interaction-facts":
                 options.BackfillInteractionFacts = true;
                 break;
+            case "--backfill-llm-interaction-facts":
+                options.BackfillLlmInteractionFacts = true;
+                break;
         }
     }
     return options;
@@ -70,9 +105,13 @@ static CliOptions ParseArgs(string[] args)
 class CliOptions
 {
     public int? MaxMedicines { get; set; }
-    public int Concurrency { get; set; } = 2;
-    public int DelayMs { get; set; } = 300;
+    // Nullable, not defaulted here: --backfill-llm-interaction-facts needs very different defaults
+    // (1 concurrency, 6.5s delay) from the other two modes (2 concurrency, 300ms delay) — each mode
+    // applies its own default in Program.cs only when the CLI didn't explicitly set a value.
+    public int? Concurrency { get; set; }
+    public int? DelayMs { get; set; }
     public string? ConnectionString { get; set; }
     public bool Force { get; set; }
     public bool BackfillInteractionFacts { get; set; }
+    public bool BackfillLlmInteractionFacts { get; set; }
 }

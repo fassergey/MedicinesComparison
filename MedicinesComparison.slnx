@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/MedicinesData/MedicinesData.csproj" />
+    <Project Path="src/InteractionFactExtraction/InteractionFactExtraction.csproj" />
     <Project Path="src/MedicinesComparisonWeb/MedicinesComparisonWeb.csproj" />
     <Folder Name="/src/MozDocsCrawler/">
       <Project Path="src/MozDocsCrawler/Common/Common.csproj" />
@@ -15,5 +16,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/MozDocsCrawler.RunCrawlerTests/MozDocsCrawler.RunCrawlerTests.csproj" />
     <Project Path="tests/DrlzCrawler.RunCrawlerTests/DrlzCrawler.RunCrawlerTests.csproj" />
+    <Project Path="tests/InteractionFactExtraction.Tests/InteractionFactExtraction.Tests.csproj" />
   </Folder>
 </Solution>

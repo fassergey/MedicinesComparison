@@ -259,6 +259,8 @@ public class DrlzSiteCrawler
                     EffectDescription = effect,
                     SeverityRaw = severityRaw,
                     Severity = severity,
+                    ExtractionMethod = "Table",
+                    EvidenceQuote = string.Empty,
                 });
             }
         }

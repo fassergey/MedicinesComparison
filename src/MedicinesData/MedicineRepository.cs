@@ -99,6 +99,43 @@ namespace MedicinesData
             return collection.UpdateOneAsync(filter, update);
         }
 
+        // Minimal projection for the LLM interaction-facts backfill — the prose text is already
+        // stored, so unlike the table backfill this needs no live re-fetch, just this one field plus
+        // enough to merge safely (existing facts) and to skip already-processed medicines.
+        public Task<List<Medicine>> GetCooperationBySourceAsync(string source)
+        {
+            var filter = Builders<Medicine>.Filter.Eq(m => m.Source, source);
+            var projection = Builders<Medicine>.Projection
+                .Include(m => m.Id)
+                .Include(m => m.Name)
+                .Include(m => m.Cooperation)
+                .Include(m => m.InteractionFacts)
+                .Include(m => m.LlmInteractionFactsCheckedAt);
+            return collection.Find(filter).Project<Medicine>(projection).ToListAsync();
+        }
+
+        // Re-read immediately before the LLM backfill writes, rather than trusting the bulk-fetch
+        // snapshot from the start of the run — shrinks (doesn't eliminate) the window in which a
+        // concurrent main-crawl UpsertAsync on the same medicine could be clobbered or clobber this.
+        public async Task<List<InteractionFact>> GetInteractionFactsAsync(ObjectId id)
+        {
+            var filter = Builders<Medicine>.Filter.Eq(m => m.Id, id);
+            var projection = Builders<Medicine>.Projection.Include(m => m.InteractionFacts);
+            var medicine = await collection.Find(filter).Project<Medicine>(projection).FirstOrDefaultAsync();
+            return medicine?.InteractionFacts ?? new List<InteractionFact>();
+        }
+
+        // One atomic update for the LLM backfill's merged facts + its skip/resume timestamp, so a
+        // crash can't leave the two inconsistent with each other (there's only one write to land).
+        public Task UpdateLlmInteractionFactsAsync(ObjectId id, List<InteractionFact> mergedFacts, DateTime checkedAt)
+        {
+            var filter = Builders<Medicine>.Filter.Eq(m => m.Id, id);
+            var update = Builders<Medicine>.Update
+                .Set(m => m.InteractionFacts, mergedFacts)
+                .Set(m => m.LlmInteractionFactsCheckedAt, checkedAt);
+            return collection.UpdateOneAsync(filter, update);
+        }
+
         // Case-insensitive substring match across the fields a doctor is likely to search by.
         // Fine for local/dev-scale data; add a text index before relying on this at full-catalog scale.
         public async Task<List<Medicine>> SearchAsync(string query, int limit = 20)

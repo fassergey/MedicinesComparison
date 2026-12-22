@@ -57,14 +57,26 @@
         <p class="text-muted small mb-2">@Localizer["InteractionDisclaimer"]</p>
         @{
             var flaggedInteractions = GetFlaggedInteractions();
+            var hasLlmFlags = flaggedInteractions.Any(f => f.Fact.ExtractionMethod == "Llm");
+        }
+        @if (hasLlmFlags)
+        {
+            <p class="text-muted small mb-2">@Localizer["LlmInteractionDisclaimer"]</p>
         }
         @foreach (var flagged in flaggedInteractions)
         {
             <div class="alert @SeverityCssClass(flagged.Fact.Severity) mb-2">
+                <span class="badge @ExtractionMethodBadgeCssClass(flagged.Fact.ExtractionMethod) me-2">
+                    @ExtractionMethodLabel(flagged.Fact.ExtractionMethod)
+                </span>
                 <strong>@flagged.Source.Name</strong> + <strong>@flagged.Other.Name</strong>:
                 <strong>@SeverityLabel(flagged.Fact.Severity)</strong>
                 — @flagged.Fact.EffectDescription
                 <a href="@flagged.Source.Url" target="_blank" rel="noopener" class="ms-1">(@Localizer["SourceLink"]: @SourceHost(flagged.Source))</a>
+                @if (flagged.Fact.ExtractionMethod == "Llm" && !string.IsNullOrWhiteSpace(flagged.Fact.EvidenceQuote))
+                {
+                    <div class="small text-muted mt-1 fst-italic">@Localizer["EvidenceQuoteLabel"] «@flagged.Fact.EvidenceQuote»</div>
+                }
             </div>
         }
     </div>
@@ -207,4 +219,15 @@ else
 
     private static string SourceHost(Medicine medicine) =>
         medicine.Source == "drlz" ? "drlz.com.ua" : "mozdocs.kiev.ua";
+
+    // Null/missing ExtractionMethod on a fact means "Table" — the only method that ran before this
+    // field existed (see Medicine.cs). Table facts are a direct read of the leaflet's own
+    // structured classification; Llm facts are a language model's interpretation of prose, checked
+    // only in that its EvidenceQuote really appears in the source — a materially weaker guarantee
+    // that must never render identically to a table fact.
+    private static string ExtractionMethodBadgeCssClass(string? method) =>
+        method == "Llm" ? "bg-secondary" : "bg-dark";
+
+    private string ExtractionMethodLabel(string? method) =>
+        method == "Llm" ? Localizer["ExtractionMethodLlm"] : Localizer["ExtractionMethodTable"];
 }

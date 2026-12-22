@@ -31,12 +31,17 @@ root; that's happened before, with broken relative paths each time).
 - `src/MedicinesData/` — shared data model (`Medicine`, `MedicineRepository`, `PharmGroup`,
   `InteractionFact`, `InteractionMatching`), used by both crawlers and the web app. Not
   crawler-specific itself, hence its own top-level project.
+- `src/InteractionFactExtraction/` — provider-agnostic LLM-backed interaction-fact extraction (see
+  "Structured interaction facts" below). Depends only on `MedicinesData`; deliberately its own
+  project, not folded into `DrlzCrawler/Crawler`, since prompt engineering/LLM-vendor HTTP plumbing
+  is a change-reason unrelated to HTML/table parsing.
 - `src/MozDocsCrawler/` — a .NET solution scraping mozdocs.kiev.ua. See its own `CLAUDE.md`.
 - `src/DrlzCrawler/` — a .NET solution scraping drlz.com.ua (the State Register of Medicines). See
   its own `CLAUDE.md`.
 - `src/MedicinesComparisonWeb/` — a standalone Blazor Server web app.
-- `tests/MozDocsCrawler.RunCrawlerTests/`, `tests/DrlzCrawler.RunCrawlerTests/` — each crawler's test
-  project, named with its crawler's prefix since both sit as siblings in one flat `tests/` folder.
+- `tests/MozDocsCrawler.RunCrawlerTests/`, `tests/DrlzCrawler.RunCrawlerTests/`,
+  `tests/InteractionFactExtraction.Tests/` — test projects, named with their crawler's prefix where
+  relevant since several sit as siblings in one flat `tests/` folder.
 
 All projects target `net9.0`.
 
@@ -88,6 +93,45 @@ Existing drlz medicines crawled before this field existed need a one-off, networ
 (the table markup was flattened into plain text by `CollectSectionText` and can't be reconstructed
 from what's already stored) — see `src/DrlzCrawler/CLAUDE.md` for the `--backfill-interaction-facts`
 command.
+
+### Second extraction path: LLM-sourced facts from prose
+
+The table parser only catches leaflets that happen to publish a structured table — a real,
+clinically important interaction (clopidogrel + omeprazole, CYP2C19) was found described only as a
+prose sentence, invisible to the table parser. `src/InteractionFactExtraction/` adds a second,
+provider-agnostic extraction path: an LLM reads a medicine's own `Cooperation` prose and returns
+structured facts, validated only in that each fact's `EvidenceQuote` is confirmed to be an actual
+substring of the source text (see `InteractionFactResponseParser`) — this catches a fabricated
+quote, but **not** a correctly-quoted sentence paired with a mischaracterized severity or an
+invented effect description.
+
+**This is a materially weaker guarantee than a table fact**, and `InteractionFact.ExtractionMethod`
+(`"Table"` vs. `"Llm"`, missing/null implicitly `"Table"`) exists specifically so the web app can
+render the two differently rather than identically — a badge, a distinct LLM-only disclaimer line,
+and the evidence quote itself are all shown in `Index.razor` so a doctor can judge an LLM-sourced
+flag against its actual source rather than trusting an invisible field.
+
+Concrete provider (Azure OpenAI vs. direct OpenAI vs. something else) is chosen per deployment via
+`LLM_PROVIDER`/`LLM_ENDPOINT`/`LLM_API_KEY`/`LLM_MODEL` environment variables — a **new, separate**
+convention from `MedicineRepository`'s single `MOZDOCS_MONGO_CONNECTION` pattern, not an extension
+of it. `InteractionFactExtractorFactory.Create()` throws immediately if unconfigured rather than
+falling back to a silent no-op, specifically so a multi-thousand-medicine backfill run against a
+broken config fails loudly at startup instead of completing and looking exactly like a successful
+run that simply found nothing.
+
+`Medicine.LlmInteractionFactsCheckedAt` (not `InteractionFacts` contents) is the backfill's
+skip/resume marker — most prose genuinely has nothing to extract, so "zero facts found" and "never
+attempted" must stay distinguishable, or every re-run would re-process (and re-pay for) every such
+medicine forever.
+
+**Known operational hazard, accepted rather than fixed in code**: the main drlz crawl's per-medicine
+`UpsertAsync` does a flat `$set` on `InteractionFacts` with no merge logic (it only ever writes
+table facts). If the main crawl is ever re-run with `--force` after the LLM backfill has populated
+`Llm`-tagged facts on the same medicines, those facts would be silently overwritten, and
+`LlmInteractionFactsCheckedAt` would be left stale (still set, implying "checked," even though the
+facts it refers to are gone). **Don't run a `--force` main crawl and the LLM backfill against
+overlapping medicines without accounting for this** — see `src/DrlzCrawler/CLAUDE.md` for the
+backfill's own narrower race-window hedge against a concurrent (not sequential) collision.
 
 ## Why there are two scrapers, and why they're separate from the web app
 

@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\MedicinesData\MedicinesData.csproj" />
+    <ProjectReference Include="..\..\InteractionFactExtraction\InteractionFactExtraction.csproj" />
   </ItemGroup>
 
 </Project>
