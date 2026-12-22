@@ -31,6 +31,7 @@ namespace MedicinesUrlCrawler
         {
             var filter = Builders<Medicine>.Filter.Eq(m => m.Url, medicine.Url);
             var update = Builders<Medicine>.Update
+                .Set(m => m.Source, medicine.Source)
                 .Set(m => m.Name, medicine.Name)
                 .Set(m => m.InternationalName, medicine.InternationalName)
                 .Set(m => m.Manufacturer, medicine.Manufacturer)

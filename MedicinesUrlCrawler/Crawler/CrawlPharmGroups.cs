@@ -142,6 +142,7 @@ namespace Crawler
             var medicine = new Medicine
             {
                 Url = url,
+                Source = "mozdocs",
                 Cooperation = CleanInteractionText(SelectInteractionText(document))
             };
 
