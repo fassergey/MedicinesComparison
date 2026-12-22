@@ -1,6 +1,0 @@
-<Solution>
-  <Project Path="../MedicinesUrlCrawler/MedicinesUrlCrawler/MedicinesUrlCrawler.csproj" />
-  <Project Path="Crawler/Crawler.csproj" />
-  <Project Path="RunCrawler/RunCrawler.csproj" />
-  <Project Path="RunCrawlerTests/RunCrawlerTests.csproj" />
-</Solution>

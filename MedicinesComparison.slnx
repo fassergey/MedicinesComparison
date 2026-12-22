@@ -1,0 +1,19 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MedicinesData/MedicinesData.csproj" />
+    <Project Path="src/MedicinesComparisonWeb/MedicinesComparisonWeb.csproj" />
+    <Folder Name="/src/MozDocsCrawler/">
+      <Project Path="src/MozDocsCrawler/Common/Common.csproj" />
+      <Project Path="src/MozDocsCrawler/Crawler/Crawler.csproj" />
+      <Project Path="src/MozDocsCrawler/RunCrawler/RunCrawler.csproj" />
+    </Folder>
+    <Folder Name="/src/DrlzCrawler/">
+      <Project Path="src/DrlzCrawler/Crawler/Crawler.csproj" />
+      <Project Path="src/DrlzCrawler/RunCrawler/RunCrawler.csproj" />
+    </Folder>
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MozDocsCrawler.RunCrawlerTests/MozDocsCrawler.RunCrawlerTests.csproj" />
+    <Project Path="tests/DrlzCrawler.RunCrawlerTests/DrlzCrawler.RunCrawlerTests.csproj" />
+  </Folder>
+</Solution>

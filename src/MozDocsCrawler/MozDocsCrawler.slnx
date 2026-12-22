@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Common/Common.csproj" />
+  <Project Path="Crawler/Crawler.csproj" />
+  <Project Path="../MedicinesData/MedicinesData.csproj" />
+  <Project Path="RunCrawler/RunCrawler.csproj" />
+  <Project Path="../../tests/MozDocsCrawler.RunCrawlerTests/MozDocsCrawler.RunCrawlerTests.csproj" />
+</Solution>
